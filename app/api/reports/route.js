@@ -15,6 +15,44 @@ export async function GET() {
   return NextResponse.json({ reports: data ?? [] });
 }
 
+export async function DELETE(req) {
+  const token = getSessionToken();
+  if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { searchParams } = new URL(req.url);
+  const id = searchParams.get('id');
+  if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
+
+  const { data: report, error: fetchErr } = await supabase
+    .from('reports')
+    .select('image_url')
+    .eq('id', id)
+    .single();
+
+  if (fetchErr || !report) {
+    return NextResponse.json({ error: 'Record not found' }, { status: 404 });
+  }
+
+  if (report.image_url) {
+    const url = new URL(report.image_url);
+    const pathParts = url.pathname.split('/');
+    const bucketIndex = pathParts.findIndex(p => p === 'reports');
+    if (bucketIndex !== -1) {
+      const filePath = pathParts.slice(bucketIndex + 1).join('/');
+      await supabase.storage.from('reports').remove([filePath]);
+    }
+  }
+
+  const { error: deleteErr } = await supabase
+    .from('reports')
+    .delete()
+    .eq('id', id);
+
+  if (deleteErr) return NextResponse.json({ error: deleteErr.message }, { status: 500 });
+
+  return NextResponse.json({ ok: true });
+}
+
 export async function POST(req) {
   const deviceKey = req.headers.get('x-device-key');
   if (deviceKey !== process.env.DEVICE_API_KEY) {
