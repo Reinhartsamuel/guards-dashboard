@@ -6,6 +6,7 @@ export default function Dashboard() {
   const router = useRouter();
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [detailTarget, setDetailTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const chartRef = useRef(null);
@@ -37,12 +38,16 @@ export default function Dashboard() {
     fetch('/api/auth/logout', { method: 'POST' }).then(() => router.push('/login'));
   }
 
-  function openImage(url) {
-    if (!url) return;
-    window.open(url, '_blank', 'noopener,noreferrer');
+  function openDetail(report) {
+    setDetailTarget(report);
+  }
+
+  function closeDetail() {
+    setDetailTarget(null);
   }
 
   function handleDeleteClick(report) {
+    setDetailTarget(null);
     setDeleteTarget(report);
   }
 
@@ -54,7 +59,13 @@ export default function Dashboard() {
         method: 'DELETE',
         credentials: 'include',
       });
-      const json = await res.json();
+      const text = await res.text();
+      let json;
+      try {
+        json = text ? JSON.parse(text) : {};
+      } catch {
+        json = {};
+      }
       if (!res.ok) throw new Error(json.error || 'Failed to delete');
       setReports(reports.filter((r) => r.id !== deleteTarget.id));
     } catch (err) {
@@ -271,7 +282,7 @@ export default function Dashboard() {
                   <th>Time</th>
                   <th className="w-32">Status</th>
                   <th className="w-40">Screenshot</th>
-                  <th className="text-right">Action</th>
+                  <th className="w-16 text-center">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -294,7 +305,7 @@ export default function Dashboard() {
                           src={r.image_url}
                           alt="screenshot"
                           className="w-20 h-12 object-cover rounded-lg border border-dark-border/40 cursor-pointer opacity-80 group-hover:opacity-100 transition-opacity"
-                          onClick={() => openImage(r.image_url)}
+                          onClick={() => openDetail(r)}
                         />
                         <div className="absolute inset-0 bg-black/40 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                           <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -304,28 +315,18 @@ export default function Dashboard() {
                         </div>
                       </div>
                     </td>
-                    <td className="text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        {r.image_url ? (
-                          <button
-                            type="button"
-                            onClick={() => openImage(r.image_url)}
-                            className="text-xs text-brand-400 hover:underline underline-offset-4"
-                          >
-                            Open
-                          </button>
-                        ) : (
-                          <span className="text-xs text-dark-muted">No photo</span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteClick(r)}
-                          disabled={deleting}
-                          className="text-xs text-danger-400 hover:underline underline-offset-4 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          Delete
-                        </button>
-                      </div>
+                    <td className="text-center">
+                      <button
+                        type="button"
+                        onClick={() => openDetail(r)}
+                        className="p-2 text-dark-muted hover:text-brand-400 hover:bg-dark-border rounded-lg transition-colors"
+                        aria-label="View details"
+                      >
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -347,6 +348,75 @@ export default function Dashboard() {
           </div>
         </div>
       </main>
+
+      {detailTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in" onClick={closeDetail}>
+          <div className="bg-dark-surface border border-dark-border rounded-2xl w-full max-w-2xl h-[90vh] max-h-[90vh] mx-4 my-8 flex flex-col animate-slide-up" onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 border-b border-dark-border flex items-center justify-between sticky top-0 bg-dark-surface z-10 rounded-t-2xl">
+              <h3 className="text-lg font-bold text-dark-text">Report Details</h3>
+              <button
+                type="button"
+                onClick={closeDetail}
+                className="p-2 text-dark-muted hover:text-dark-text hover:bg-dark-border rounded-lg transition-colors"
+                aria-label="Close"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto p-6 space-y-6">
+              {detailTarget.image_url && (
+                <div className="relative">
+                  <img
+                    src={detailTarget.image_url}
+                    alt="screenshot"
+                    className="w-full max-h-[60vh] object-contain rounded-lg border border-dark-border/40"
+                  />
+                </div>
+              )}
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <span className="text-xs font-medium text-dark-muted uppercase tracking-wide">Time</span>
+                  <p className="text-sm text-dark-text mt-1">{new Date(detailTarget.time).toLocaleString('en-US')}</p>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-dark-muted uppercase tracking-wide">Status</span>
+                  <p className="text-sm text-dark-text mt-1">
+                    {detailTarget.status === 'distracted' ? (
+                      <span className="badge badge-distracted inline-block">Distracted</span>
+                    ) : (
+                      <span className="badge badge-focus inline-block">Focus</span>
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-dark-muted uppercase tracking-wide">Date</span>
+                  <p className="text-sm text-dark-text mt-1">{new Date(detailTarget.time).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-dark-muted uppercase tracking-wide">Report ID</span>
+                  <p className="text-sm text-dark-text mt-1 font-mono text-xs">{detailTarget.id}</p>
+                </div>
+              </div>
+              <div className="pt-4 border-t border-dark-border flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleDeleteClick(detailTarget)}
+                  disabled={deleting}
+                  className="btn-danger px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in">
           <div className="bg-dark-surface border border-dark-border rounded-2xl p-6 w-full max-w-md mx-4 animate-slide-up">

@@ -39,7 +39,10 @@ export async function DELETE(req) {
     const bucketIndex = pathParts.findIndex(p => p === 'reports');
     if (bucketIndex !== -1) {
       const filePath = pathParts.slice(bucketIndex + 1).join('/');
-      await supabase.storage.from('reports').remove([filePath]);
+      const { error: storageErr } = await supabase.storage.from('reports').remove([filePath]);
+      if (storageErr) {
+        console.error('Storage delete error:', storageErr);
+      }
     }
   }
 
