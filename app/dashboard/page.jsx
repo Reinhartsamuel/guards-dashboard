@@ -9,6 +9,8 @@ export default function Dashboard() {
   const [detailTarget, setDetailTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const chartRef = useRef(null);
 
   useEffect(() => {
@@ -22,6 +24,7 @@ export default function Dashboard() {
       const json = await res.json();
       if (!cancelled) {
         setReports(json.reports ?? []);
+        setSelectedIds(new Set());
         setLoading(false);
         drawChart(json.reports ?? []);
       }
@@ -78,6 +81,44 @@ export default function Dashboard() {
 
   function cancelDelete() {
     setDeleteTarget(null);
+  }
+
+  function toggleSelection(id) {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelectedIds(prev => {
+      if (prev.size === reports.length) return new Set();
+      return new Set(reports.map(r => r.id));
+    });
+  }
+
+  async function confirmBulkDelete() {
+    if (selectedIds.size === 0) return;
+    setBulkDeleting(true);
+    try {
+      const ids = Array.from(selectedIds).join(',');
+      const res = await fetch(`/api/reports?ids=${ids}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const text = await res.text();
+      let json;
+      try { json = text ? JSON.parse(text) : {}; } catch { json = {}; }
+      if (!res.ok) throw new Error(json.error || 'Failed to delete');
+      setReports(reports.filter(r => !selectedIds.has(r.id)));
+      setSelectedIds(new Set());
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBulkDeleting(false);
+    }
   }
 
   const total = reports.length;
@@ -181,6 +222,19 @@ export default function Dashboard() {
                 <p className="text-dark-muted mt-1">Monitor guard focus in real time.</p>
               </div>
               <div className="flex gap-3">
+                {selectedIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={confirmBulkDelete}
+                    disabled={bulkDeleting}
+                    className="btn-danger px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                    Delete Selected ({selectedIds.size})
+                  </button>
+                )}
                 <button className="btn-ghost px-4 py-2 text-sm hidden md:flex items-center gap-2">
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
@@ -279,6 +333,15 @@ export default function Dashboard() {
             <table className="table">
               <thead>
                 <tr>
+                  <th className="w-12 text-center">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.size === reports.length && reports.length > 0}
+                      onChange={toggleSelectAll}
+                      className="w-4 h-4 rounded border-dark-border text-brand-600 focus:ring-brand-500"
+                      aria-label="Select all"
+                    />
+                  </th>
                   <th>Time</th>
                   <th className="w-32">Status</th>
                   <th className="w-40">Screenshot</th>
@@ -288,6 +351,15 @@ export default function Dashboard() {
               <tbody>
                 {reports.map((r) => (
                   <tr key={r.id} className="group">
+                    <td className="text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(r.id)}
+                        onChange={() => toggleSelection(r.id)}
+                        className="w-4 h-4 rounded border-dark-border text-brand-600 focus:ring-brand-500"
+                        aria-label={`Select report ${r.id}`}
+                      />
+                    </td>
                     <td>
                       <div className="text-sm text-dark-text">{new Date(r.time).toLocaleString('en-US')}</div>
                       <div className="text-xs text-dark-muted">{new Date(r.time).toLocaleDateString('en-US', { weekday: 'short' })}</div>
@@ -332,7 +404,7 @@ export default function Dashboard() {
                 ))}
                 {reports.length === 0 && (
                   <tr>
-                    <td colSpan="4" className="p-8 text-center text-dark-muted">
+                    <td colSpan="5" className="p-8 text-center text-dark-muted">
                       <div className="w-12 h-12 rounded-full bg-dark-border flex items-center justify-center mx-auto mb-3 opacity-50">
                         <svg className="w-6 h-6 text-dark-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />

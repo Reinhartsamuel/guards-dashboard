@@ -20,7 +20,55 @@ export async function DELETE(req) {
   if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
+  const idsParam = searchParams.get('ids');
   const id = searchParams.get('id');
+
+  // Bulk delete: ids=1,2,3
+  if (idsParam) {
+    const ids = idsParam.split(',').map(s => s.trim()).filter(Boolean);
+    if (ids.length === 0) return NextResponse.json({ error: 'No ids provided' }, { status: 400 });
+
+    // Fetch all image_urls for these ids
+    const { data: reports, error: fetchErr } = await supabase
+      .from('reports')
+      .select('id, image_url')
+      .in('id', ids);
+
+    if (fetchErr) return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+
+    // Delete images from storage
+    const filePaths = (reports ?? [])
+      .filter(r => r.image_url)
+      .map(r => {
+        const url = new URL(r.image_url);
+        const pathParts = url.pathname.split('/');
+        const bucketIndex = pathParts.findIndex(p => p === 'reports');
+        if (bucketIndex !== -1) {
+          return pathParts.slice(bucketIndex + 1).join('/');
+        }
+        return null;
+      })
+      .filter(Boolean);
+
+    if (filePaths.length > 0) {
+      const { error: storageErr } = await supabase.storage.from('reports').remove(filePaths);
+      if (storageErr) {
+        console.error('Storage bulk delete error:', storageErr);
+      }
+    }
+
+    // Delete records from database
+    const { error: deleteErr } = await supabase
+      .from('reports')
+      .delete()
+      .in('id', ids);
+
+    if (deleteErr) return NextResponse.json({ error: deleteErr.message }, { status: 500 });
+
+    return NextResponse.json({ ok: true, deleted: ids.length });
+  }
+
+  // Single delete (backward compatible)
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
 
   const { data: report, error: fetchErr } = await supabase
