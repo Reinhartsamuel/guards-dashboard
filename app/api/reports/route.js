@@ -9,7 +9,7 @@ export async function GET() {
   const { data, error } = await supabase
     .from('reports')
     .select('*')
-    .order('waktu', { ascending: false });
+    .order('time', { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ reports: data ?? [] });
@@ -111,11 +111,11 @@ export async function POST(req) {
   }
 
   const form = await req.formData();
-  const waktu = form.get('waktu');
+  const time = form.get('time');
   const status = form.get('status');
   const image = form.get('image');
 
-  if (!waktu || !status || !image) {
+  if (!time || !status || !image) {
     return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
   }
 
@@ -132,7 +132,7 @@ export async function POST(req) {
 
   const { error: dbErr } = await supabase
     .from('reports')
-    .insert({ waktu, status, image_url: pub.publicUrl });
+    .insert({ time, status, image_url: pub.publicUrl });
 
   if (dbErr) return NextResponse.json({ error: dbErr.message }, { status: 500 });
 
