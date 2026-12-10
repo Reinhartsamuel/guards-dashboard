@@ -2,17 +2,22 @@ import { NextResponse } from 'next/server';
 import { supabase } from '../../../lib/supabase';
 import { getSessionToken } from '../../../lib/auth.server';
 
-export async function GET() {
+export async function GET(req) {
   const token = getSessionToken();
   if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { data, error } = await supabase
+  const { searchParams } = new URL(req.url);
+  const limit = Math.min(parseInt(searchParams.get('limit') || '10'), 50);
+  const offset = Math.max(parseInt(searchParams.get('offset') || '0'), 0);
+
+  const { data, error, count } = await supabase
     .from('reports')
-    .select('*')
-    .order('time', { ascending: false });
+    .select('*', { count: 'exact' })
+    .order('time', { ascending: false })
+    .range(offset, offset + limit - 1);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ reports: data ?? [] });
+  return NextResponse.json({ reports: data ?? [], total: count ?? 0, offset, limit });
 }
 
 export async function DELETE(req) {

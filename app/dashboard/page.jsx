@@ -1,36 +1,82 @@
 'use client';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 
 export default function Dashboard() {
   const router = useRouter();
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [detailTarget, setDetailTarget] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const detailTarget = useRef(null);
+  const deleteTarget = useRef(null);
   const [deleting, setDeleting] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const chartRef = useRef(null);
+  const loadMoreRef = useRef(null);
+  const observerRef = useRef(null);
+  const cancelledRef = useRef(false);
+  const INITIAL_LIMIT = 10;
+  const PAGE_LIMIT = 5;
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const res = await fetch('/api/reports', { credentials: 'include' });
+  const fetchReports = useCallback(async (limit = INITIAL_LIMIT, offset = 0, append = false) => {
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    try {
+      const res = await fetch(`/api/reports?limit=${limit}&offset=${offset}`, { credentials: 'include' });
       if (res.status === 401) {
         router.replace('/login');
         return;
       }
       const json = await res.json();
-      if (!cancelled) {
-        setReports(json.reports ?? []);
-        setSelectedIds(new Set());
-        setLoading(false);
-        drawChart(json.reports ?? []);
+      if (!cancelledRef.current) {
+        if (append) {
+          setReports(prev => [...prev, ...(json.reports ?? [])]);
+        } else {
+          setReports(json.reports ?? []);
+          setSelectedIds(new Set());
+        }
+        setTotal(json.total ?? 0);
+        setOffset(offset + (json.reports?.length ?? 0));
+        setHasMore(offset + (json.reports?.length ?? 0) < (json.total ?? 0));
+        if (!append) drawChart(json.reports ?? []);
       }
-    })();
-    return () => { cancelled = true; };
+    } finally {
+      if (!cancelledRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
   }, [router]);
+
+  useEffect(() => {
+    cancelledRef.current = false;
+    fetchReports(INITIAL_LIMIT, 0, false);
+    return () => { cancelledRef.current = true; };
+  }, [fetchReports]);
+
+  // Infinite scroll observer
+  useEffect(() => {
+    if (observerRef.current) observerRef.current.disconnect();
+    observerRef.current = new IntersectionObserver(
+      (entries) => {
+        const target = entries[0];
+        if (target.isIntersecting && hasMore && !loadingMore && !loading) {
+          fetchReports(PAGE_LIMIT, offset, true);
+        }
+      },
+      { rootMargin: '100px', threshold: 0.1 }
+    );
+    if (loadMoreRef.current) {
+      observerRef.current.observe(loadMoreRef.current);
+    }
+    return () => {
+      if (observerRef.current) observerRef.current.disconnect();
+    };
+  }, [hasMore, loadingMore, loading, offset, fetchReports]);
 
   useEffect(() => {
     drawChart(reports);
@@ -42,23 +88,27 @@ export default function Dashboard() {
   }
 
   function openDetail(report) {
-    setDetailTarget(report);
+    detailTarget.current = report;
+    // Force re-render by updating a dummy state or using a key
+    setReports(prev => prev);
   }
 
   function closeDetail() {
-    setDetailTarget(null);
+    detailTarget.current = null;
+    setReports(prev => prev);
   }
 
   function handleDeleteClick(report) {
-    setDetailTarget(null);
-    setDeleteTarget(report);
+    detailTarget.current = null;
+    deleteTarget.current = report;
+    setReports(prev => prev);
   }
 
   async function confirmDelete() {
-    if (!deleteTarget) return;
+    if (!deleteTarget.current) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/reports?id=${deleteTarget.id}`, {
+      const res = await fetch(`/api/reports?id=${deleteTarget.current.id}`, {
         method: 'DELETE',
         credentials: 'include',
       });
@@ -70,17 +120,18 @@ export default function Dashboard() {
         json = {};
       }
       if (!res.ok) throw new Error(json.error || 'Failed to delete');
-      setReports(reports.filter((r) => r.id !== deleteTarget.id));
+      setReports(reports.filter((r) => r.id !== deleteTarget.current.id));
     } catch (err) {
       alert(err.message);
     } finally {
-      setDeleteTarget(null);
+      deleteTarget.current = null;
       setDeleting(false);
     }
   }
 
   function cancelDelete() {
-    setDeleteTarget(null);
+    deleteTarget.current = null;
+    setReports(prev => prev);
   }
 
   function toggleSelection(id) {
@@ -121,7 +172,6 @@ export default function Dashboard() {
     }
   }
 
-  const total = reports.length;
   const distracted = reports.filter((r) => r.status === 'distracted').length;
   const focus = total - distracted;
   const rate = total ? Math.round((distracted / total) * 100) : 0;
@@ -402,7 +452,16 @@ export default function Dashboard() {
                     </td>
                   </tr>
                 ))}
-                {reports.length === 0 && (
+                {loadingMore && Array.from({ length: PAGE_LIMIT }).map((_, i) => (
+                  <tr key={`skeleton-${i}`} className="animate-pulse">
+                    <td className="text-center"><div className="w-4 h-4 rounded border-dark-border bg-dark-border mx-auto" /></td>
+                    <td><div className="h-4 bg-dark-border rounded w-3/4" /><div className="h-3 bg-dark-border rounded w-1/2 mt-1" /></td>
+                    <td><div className="h-5 w-20 bg-dark-border rounded-full" /></td>
+                    <td><div className="w-20 h-12 bg-dark-border rounded-lg" /></td>
+                    <td className="text-center"><div className="w-5 h-5 bg-dark-border rounded-lg mx-auto" /></td>
+                  </tr>
+                ))}
+                {!loadingMore && reports.length === 0 && (
                   <tr>
                     <td colSpan="5" className="p-8 text-center text-dark-muted">
                       <div className="w-12 h-12 rounded-full bg-dark-border flex items-center justify-center mx-auto mb-3 opacity-50">
@@ -415,13 +474,26 @@ export default function Dashboard() {
                     </td>
                   </tr>
                 )}
+                {hasMore && !loadingMore && (
+                  <tr ref={loadMoreRef}>
+                    <td colSpan="5" className="p-4 text-center text-dark-muted">
+                      <div className="flex items-center justify-center gap-2">
+                        <svg className="w-5 h-5 animate-spin text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                        </svg>
+                        <span>Loading more...</span>
+                      </div>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
         </div>
       </main>
 
-      {detailTarget && (
+      {detailTarget.current && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in" onClick={closeDetail}>
           <div className="bg-dark-surface border border-dark-border rounded-2xl w-full max-w-2xl h-[90vh] max-h-[90vh] mx-4 my-8 flex flex-col animate-slide-up" onClick={(e) => e.stopPropagation()}>
             <div className="p-4 border-b border-dark-border flex items-center justify-between sticky top-0 bg-dark-surface z-10 rounded-t-2xl">
@@ -438,10 +510,10 @@ export default function Dashboard() {
               </button>
             </div>
             <div className="flex-1 overflow-auto p-6 space-y-6">
-              {detailTarget.image_url && (
+              {detailTarget.current.image_url && (
                 <div className="relative">
                   <img
-                    src={detailTarget.image_url}
+                    src={detailTarget.current.image_url}
                     alt="screenshot"
                     className="w-full max-h-[60vh] object-contain rounded-lg border border-dark-border/40"
                   />
@@ -450,12 +522,12 @@ export default function Dashboard() {
               <div className="grid gap-4 md:grid-cols-2">
                 <div>
                   <span className="text-xs font-medium text-dark-muted uppercase tracking-wide">Time</span>
-                  <p className="text-sm text-dark-text mt-1">{new Date(detailTarget.time).toLocaleString('en-US')}</p>
+                  <p className="text-sm text-dark-text mt-1">{new Date(detailTarget.current.time).toLocaleString('en-US')}</p>
                 </div>
                 <div>
                   <span className="text-xs font-medium text-dark-muted uppercase tracking-wide">Status</span>
                   <p className="text-sm text-dark-text mt-1">
-                    {detailTarget.status === 'distracted' ? (
+                    {detailTarget.current.status === 'distracted' ? (
                       <span className="badge badge-distracted inline-block">Distracted</span>
                     ) : (
                       <span className="badge badge-focus inline-block">Focus</span>
@@ -464,17 +536,17 @@ export default function Dashboard() {
                 </div>
                 <div>
                   <span className="text-xs font-medium text-dark-muted uppercase tracking-wide">Date</span>
-                  <p className="text-sm text-dark-text mt-1">{new Date(detailTarget.time).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                  <p className="text-sm text-dark-text mt-1">{new Date(detailTarget.current.time).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
                 </div>
                 <div>
                   <span className="text-xs font-medium text-dark-muted uppercase tracking-wide">Report ID</span>
-                  <p className="text-sm text-dark-text mt-1 font-mono text-xs">{detailTarget.id}</p>
+                  <p className="text-sm text-dark-text mt-1 font-mono text-xs">{detailTarget.current.id}</p>
                 </div>
               </div>
               <div className="pt-4 border-t border-dark-border flex justify-end">
                 <button
                   type="button"
-                  onClick={() => handleDeleteClick(detailTarget)}
+                  onClick={() => handleDeleteClick(detailTarget.current)}
                   disabled={deleting}
                   className="btn-danger px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -489,7 +561,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {deleteTarget && (
+      {deleteTarget.current && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in">
           <div className="bg-dark-surface border border-dark-border rounded-2xl p-6 w-full max-w-md mx-4 animate-slide-up">
             <div className="flex items-center gap-3 mb-4">
