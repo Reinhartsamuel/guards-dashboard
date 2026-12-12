@@ -1,12 +1,16 @@
 import cv2
 import time
 import requests
+import os
 
-DASHBOARD_URL = "https://guards-dashboard.vercel.app/api/reports"
-DEVICE_API_KEY = "kunci-...-env"
-DISTRACTION_THRESHOLD = 4.0
-MAX_WIDTH = 640
-IMAGE_QUALITY = 75
+DASHBOARD_URL = os.getenv("DASHBOARD_URL", "https://guards-dashboard.vercel.app/api/reports")
+DEVICE_API_KEY = os.getenv("DEVICE_API_KEY", "")
+DISTRACTION_THRESHOLD = float(os.getenv("DISTRACTION_THRESHOLD", "4.0"))
+MAX_WIDTH = int(os.getenv("MAX_WIDTH", "640"))
+IMAGE_QUALITY = int(os.getenv("IMAGE_QUALITY", "75"))
+
+if not DEVICE_API_KEY:
+    raise RuntimeError("DEVICE_API_KEY environment variable is required")
 
 import mediapipe as mp
 mp_face_mesh = mp.solutions.face_mesh
